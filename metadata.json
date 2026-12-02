@@ -1,0 +1,6 @@
+{
+  "name": "MacroDesk Finance Links",
+  "description": "A clean, organized financial research dashboard grouping 10 curated macro, ETF, gold, industry, and knowledge base links into four structured sections.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
