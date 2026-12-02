@@ -7,8 +7,102 @@ import {
   formatTurnover,
   getToneFromNumber,
   parseFredCsv,
+  parseTencentQuotes,
   parseYahooChartQuote,
 } from './marketParsers';
+
+// Builds a Tencent stock-style row (`v_<symbol>="f0~f1~...";`) from selected fields.
+function tencentStockRow(
+  symbol: string,
+  fields: Record<number, string>,
+  length: number
+): string {
+  const all = new Array<string>(length).fill('');
+  for (const [index, value] of Object.entries(fields)) {
+    all[Number(index)] = value;
+  }
+  return `v_${symbol}="${all.join('~')}";`;
+}
+
+test('parseTencentQuotes handles A-share ETF, US ETF and futures rows', () => {
+  const sample = [
+    tencentStockRow(
+      'sh510300',
+      {
+        1: '沪深300ETF华泰柏瑞',
+        2: '510300',
+        3: '4.146',
+        4: '4.159',
+        5: '4.156',
+        6: '4319579',
+        30: '20261202115925',
+        31: '-0.013',
+        32: '-0.31',
+        33: '4.168',
+        34: '4.128',
+        35: '4.146/4319579/1791212626',
+        36: '4319579',
+        37: '179121',
+        82: 'CNY',
+      },
+      88
+    ),
+    tencentStockRow(
+      'usSPY',
+      {
+        1: '标普500指数ETF-SPDR',
+        2: 'SPY.AM',
+        3: '739.05',
+        4: '732.92',
+        5: '735.52',
+        6: '42127626',
+        30: '2026-12-01 16:00:01',
+        31: '6.13',
+        32: '0.84',
+        33: '740.24',
+        34: '733.44',
+        35: 'USD',
+        36: '42127626',
+        37: '31094625002',
+      },
+      73
+    ),
+    'v_hf_GC="3610.28,-0.48,3611.70,3612.00,3635.00,3594.80,11:59:05,3627.70,3633.00,0,2,1,2026-12-02,纽约黄金";',
+    'v_whUSDX="310~美元指数~USDX~104.7400~0~20261202120519~104.7400~104.7400~104.7800~104.6900~~~0.0000~0.00~0.00~1.00~0.92~3.16~5.09~6.58~104.7800~95.5300~2026-12-02";',
+    'v_pv_none_match="1";',
+  ].join('\n');
+
+  const quotes = parseTencentQuotes(sample);
+  assert.deepEqual(Object.keys(quotes).sort(), ['hf_GC', 'sh510300', 'usSPY', 'whUSDX']);
+
+  const csi300 = quotes.sh510300;
+  assert.equal(csi300.price, 4.146);
+  assert.equal(csi300.previousClose, 4.159);
+  assert.ok(csi300.changePct !== null && Math.abs(csi300.changePct + 0.3126) < 0.01);
+  assert.equal(csi300.currency, 'CNY');
+  assert.equal(csi300.marketDate, '2026-12-02');
+  assert.equal(formatTurnover(csi300.estTurnover, csi300.currency), '¥17.91亿');
+
+  const spy = quotes.usSPY;
+  assert.equal(spy.price, 739.05);
+  assert.equal(spy.currency, 'USD');
+  assert.equal(spy.marketDate, '2026-12-01');
+  assert.ok(spy.changePct !== null && Math.abs(spy.changePct - 0.837) < 0.01);
+  assert.equal(formatTurnover(spy.estTurnover, spy.currency), '$31.09B');
+
+  const gold = quotes.hf_GC;
+  assert.equal(gold.price, 3610.28);
+  assert.equal(gold.previousClose, 3627.7);
+  assert.ok(gold.changePct !== null && Math.abs(gold.changePct + 0.48) < 0.01);
+  assert.equal(gold.marketDate, '2026-12-02');
+  assert.equal(gold.estTurnover, null);
+
+  const dxy = quotes.whUSDX;
+  assert.equal(dxy.price, 104.74);
+  assert.equal(dxy.previousClose, 104.74);
+  assert.equal(dxy.changePct, 0);
+  assert.equal(dxy.marketDate, '2026-12-02');
+});
 
 test('parseFredCsv ignores holiday dots and calculates latest delta in bps', () => {
   const sampleCsv = [

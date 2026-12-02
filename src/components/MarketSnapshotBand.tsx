@@ -121,7 +121,7 @@ export function MarketSnapshotBand({ onFocusLink }: MarketSnapshotBandProps) {
 
         <div className="flex items-center justify-between gap-3 text-xs text-slate-500 md:justify-end">
           <span className="font-mono tabular-nums">
-            FRED · Yahoo Finance
+            FRED · 腾讯财经
             {snapshot?.updatedAt ? ` · ${formatUpdatedClock(snapshot.updatedAt)}` : ''}
           </span>
           <button
@@ -209,6 +209,12 @@ export function MarketSnapshotBand({ onFocusLink }: MarketSnapshotBandProps) {
                 </div>
               </div>
             ))}
+
+            {metrics.length === 0 && (
+              <div className="col-span-full px-5 py-6 text-sm text-slate-500">
+                该分类暂无可用的数据，请稍后刷新重试。
+              </div>
+            )}
           </div>
 
           {snapshot?.warnings && snapshot.warnings.length > 0 && (

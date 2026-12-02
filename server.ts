@@ -1,3 +1,4 @@
+import compression from 'compression';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -10,7 +11,7 @@ import {
   formatTurnover,
   getToneFromNumber,
   parseFredCsv,
-  parseYahooChartQuote,
+  parseTencentQuotes,
   type FredSeriesSummary,
   type YahooQuoteSummary,
 } from './src/utils/marketParsers';
@@ -31,14 +32,25 @@ const FRED_SERIES = {
   HY_OAS: 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=BAMLH0A0HYM2',
 } as const;
 
-const YAHOO_SYMBOLS = {
-  GOLD: 'https://query1.finance.yahoo.com/v8/finance/chart/GC%3DF?range=5d&interval=1d',
-  DXY: 'https://query1.finance.yahoo.com/v8/finance/chart/DX-Y.NYB?range=5d&interval=1d',
-  ETF_CSI300: 'https://query1.finance.yahoo.com/v8/finance/chart/510300.SS?range=5d&interval=1d',
-  ETF_GOLD_CN: 'https://query1.finance.yahoo.com/v8/finance/chart/518880.SS?range=5d&interval=1d',
-  ETF_SPY: 'https://query1.finance.yahoo.com/v8/finance/chart/SPY?range=5d&interval=1d',
-  ETF_TLT: 'https://query1.finance.yahoo.com/v8/finance/chart/TLT?range=5d&interval=1d',
+// Strictly allowlisted quote symbols (never driven by user input). Yahoo Finance
+// is not reachable from the hosting sandbox, so quotes come from Tencent
+// Finance's public quote API instead (one batched request, GBK-encoded).
+const TENCENT_SYMBOLS = {
+  GOLD: 'hf_GC',
+  DXY: 'whUSDX',
+  ETF_CSI300: 'sh510300',
+  ETF_GOLD_CN: 'sh518880',
+  ETF_SPY: 'usSPY',
+  ETF_TLT: 'usTLT',
 } as const;
+
+const TENCENT_QUOTE_URL = `https://qt.gtimg.cn/q=${Object.values(TENCENT_SYMBOLS).join(',')}`;
+
+const QUOTE_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (compatible; MacroDeskBot/1.0)',
+  Accept: '*/*',
+  Referer: 'https://gu.qq.com/',
+};
 
 let cachedSnapshot: { data: MarketSnapshotResponse; fetchedAt: number } | null = null;
 let inflightFetch: Promise<MarketSnapshotResponse> | null = null;
@@ -57,43 +69,38 @@ async function fetchFredSeries(url: string): Promise<FredSeriesSummary | null> {
   }
 }
 
-async function fetchYahooQuote(url: string): Promise<YahooQuoteSummary | null> {
+// The Tencent quote API answers in GBK, not UTF-8.
+async function fetchGbkText(url: string, headers: Record<string, string>): Promise<string | null> {
   try {
     const response = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; MacroDeskBot/1.0)',
-        Accept: 'application/json',
-      },
+      headers,
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!response.ok) return null;
-    const json: unknown = await response.json();
-    return parseYahooChartQuote(json);
+    const buffer = await response.arrayBuffer();
+    try {
+      return new TextDecoder('gbk').decode(buffer);
+    } catch {
+      return new TextDecoder().decode(buffer);
+    }
   } catch {
     return null;
   }
 }
 
-function buildFallbackMetric(
-  id: string,
-  label: string,
-  code: string,
-  source: 'FRED' | 'Yahoo Finance',
-  relatedLinkId: string,
-  relatedLinkLabel: string
-): SnapshotMetricItem {
-  return {
-    id,
-    label,
-    code,
-    valueDisplay: '—',
-    deltaDisplay: '暂不可用',
-    deltaTone: 'neutral',
-    subtext: '上游接口暂时超时',
-    source,
-    relatedLinkId,
-    relatedLinkLabel,
-  };
+// Metrics without upstream data are hidden instead of shown as placeholders.
+function compactMetrics(metrics: Array<SnapshotMetricItem | null>): SnapshotMetricItem[] {
+  const available: SnapshotMetricItem[] = [];
+  for (const metric of metrics) {
+    if (metric !== null) available.push(metric);
+  }
+  return available;
+}
+
+// A metric whose upstream data is missing; call sites keep the metric's
+// identity in the arguments for readability.
+function missingMetric(..._metricIdentity: unknown[]): null {
+  return null;
 }
 
 async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
@@ -102,36 +109,34 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
     dgs2,
     dfii10,
     hyOas,
-    gold,
-    dxy,
-    csi300Etf,
-    cnGoldEtf,
-    spyEtf,
-    tltEtf,
+    tencentText,
   ] = await Promise.all([
     fetchFredSeries(FRED_SERIES.DGS10),
     fetchFredSeries(FRED_SERIES.DGS2),
     fetchFredSeries(FRED_SERIES.DFII10),
     fetchFredSeries(FRED_SERIES.HY_OAS),
-    fetchYahooQuote(YAHOO_SYMBOLS.GOLD),
-    fetchYahooQuote(YAHOO_SYMBOLS.DXY),
-    fetchYahooQuote(YAHOO_SYMBOLS.ETF_CSI300),
-    fetchYahooQuote(YAHOO_SYMBOLS.ETF_GOLD_CN),
-    fetchYahooQuote(YAHOO_SYMBOLS.ETF_SPY),
-    fetchYahooQuote(YAHOO_SYMBOLS.ETF_TLT),
+    fetchGbkText(TENCENT_QUOTE_URL, QUOTE_HEADERS),
   ]);
 
+  const tencent = tencentText ? parseTencentQuotes(tencentText) : {};
+  const gold = tencent[TENCENT_SYMBOLS.GOLD] ?? null;
+  const dxy = tencent[TENCENT_SYMBOLS.DXY] ?? null;
+  const csi300Etf = tencent[TENCENT_SYMBOLS.ETF_CSI300] ?? null;
+  const cnGoldEtf = tencent[TENCENT_SYMBOLS.ETF_GOLD_CN] ?? null;
+  const spyEtf = tencent[TENCENT_SYMBOLS.ETF_SPY] ?? null;
+  const tltEtf = tencent[TENCENT_SYMBOLS.ETF_TLT] ?? null;
+
   const warnings: string[] = [];
-  if (!dgs10 || !dgs2 || !hyOas) {
-    warnings.push('部分 FRED 宏观利率数据暂未响应，已展示可用指标。');
+  if (!dgs10 || !dgs2 || !dfii10 || !hyOas) {
+    warnings.push('部分 FRED 宏观利率数据暂未响应，已仅展示可用指标。');
   }
-  if (!gold || !dxy || !csi300Etf || !spyEtf) {
-    warnings.push('部分实时行情接口暂未响应，请稍后刷新重试。');
+  if (!gold || !dxy || !csi300Etf || !cnGoldEtf || !spyEtf || !tltEtf) {
+    warnings.push('部分实时行情暂未响应，已仅展示可用指标。');
   }
 
   const spread = computeYieldCurveSpread(dgs10, dgs2);
 
-  const macroTab: SnapshotMetricItem[] = [
+  const macroTab = compactMetrics([
     dgs10
       ? {
           id: 'us10y',
@@ -145,7 +150,7 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
           relatedLinkId: 'irates',
           relatedLinkLabel: 'iRates 利率看板',
         }
-      : buildFallbackMetric('us10y', '美债 10Y 收益率', 'DGS10', 'FRED', 'irates', 'iRates 利率看板'),
+      : missingMetric('us10y', '美债 10Y 收益率', 'DGS10', 'FRED', 'irates', 'iRates 利率看板'),
 
     dgs2
       ? {
@@ -160,7 +165,7 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
           relatedLinkId: 'irates',
           relatedLinkLabel: 'iRates 利率看板',
         }
-      : buildFallbackMetric('us2y', '美债 2Y 收益率', 'DGS2', 'FRED', 'irates', 'iRates 利率看板'),
+      : missingMetric('us2y', '美债 2Y 收益率', 'DGS2', 'FRED', 'irates', 'iRates 利率看板'),
 
     spread
       ? {
@@ -175,7 +180,7 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
           relatedLinkId: 'michael-kiley',
           relatedLinkLabel: 'Michael T. Kiley',
         }
-      : buildFallbackMetric('us10y2y', '10Y–2Y 期限利差', 'T10Y2Y', 'FRED', 'michael-kiley', 'Michael T. Kiley'),
+      : missingMetric('us10y2y', '10Y–2Y 期限利差', 'T10Y2Y', 'FRED', 'michael-kiley', 'Michael T. Kiley'),
 
     hyOas
       ? {
@@ -190,10 +195,10 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
           relatedLinkId: 'us-credit-market',
           relatedLinkLabel: '美国信用市场看板',
         }
-      : buildFallbackMetric('hy-oas', '美国高收益信用利差', 'HY OAS', 'FRED', 'us-credit-market', '美国信用市场看板'),
-  ];
+      : missingMetric('hy-oas', '美国高收益信用利差', 'HY OAS', 'FRED', 'us-credit-market', '美国信用市场看板'),
+  ]);
 
-  const goldTab: SnapshotMetricItem[] = [
+  const goldTab = compactMetrics([
     gold
       ? {
           id: 'comex-gold',
@@ -203,11 +208,11 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
           deltaDisplay: formatPctDelta(gold.changePct),
           deltaTone: getToneFromNumber(gold.changePct),
           subtext: `${gold.marketDate} · 国际金价基准 (USD/oz)`,
-          source: 'Yahoo Finance',
+          source: '腾讯财经',
           relatedLinkId: 'gold-historical-factors',
           relatedLinkLabel: '金价历史因子全景回溯',
         }
-      : buildFallbackMetric('comex-gold', 'COMEX 黄金主力', 'GC=F', 'Yahoo Finance', 'gold-historical-factors', '金价历史因子全景回溯'),
+      : missingMetric('comex-gold', 'COMEX 黄金主力', 'GC=F', '腾讯财经', 'gold-historical-factors', '金价历史因子全景回溯'),
 
     dfii10
       ? {
@@ -222,7 +227,7 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
           relatedLinkId: 'gold-historical-factors',
           relatedLinkLabel: '金价历史因子全景回溯',
         }
-      : buildFallbackMetric('tips10y', '10Y TIPS 实际利率', 'DFII10', 'FRED', 'gold-historical-factors', '金价历史因子全景回溯'),
+      : missingMetric('tips10y', '10Y TIPS 实际利率', 'DFII10', 'FRED', 'gold-historical-factors', '金价历史因子全景回溯'),
 
     dxy
       ? {
@@ -233,11 +238,11 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
           deltaDisplay: formatPctDelta(dxy.changePct),
           deltaTone: getToneFromNumber(dxy.changePct, true),
           subtext: `${dxy.marketDate} · 美元流动性强弱`,
-          source: 'Yahoo Finance',
+          source: '腾讯财经',
           relatedLinkId: 'gold-historical-factors',
           relatedLinkLabel: '金价历史因子全景回溯',
         }
-      : buildFallbackMetric('dxy', '美元指数', 'DXY', 'Yahoo Finance', 'gold-historical-factors', '金价历史因子全景回溯'),
+      : missingMetric('dxy', '美元指数', 'DXY', '腾讯财经', 'gold-historical-factors', '金价历史因子全景回溯'),
 
     cnGoldEtf
       ? {
@@ -248,14 +253,14 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
           deltaDisplay: formatPctDelta(cnGoldEtf.changePct),
           deltaTone: getToneFromNumber(cnGoldEtf.changePct),
           subtext: `估成交 ${formatTurnover(cnGoldEtf.estTurnover, cnGoldEtf.currency)} · 境内黄金资金`,
-          source: 'Yahoo Finance',
+          source: '腾讯财经',
           relatedLinkId: 'etf-turnover',
           relatedLinkLabel: 'ETF 成交额追踪',
         }
-      : buildFallbackMetric('cn-gold-etf', '华安黄金 ETF', '518880.SS', 'Yahoo Finance', 'etf-turnover', 'ETF 成交额追踪'),
-  ];
+      : missingMetric('cn-gold-etf', '华安黄金 ETF', '518880.SS', '腾讯财经', 'etf-turnover', 'ETF 成交额追踪'),
+  ]);
 
-  const etfTab: SnapshotMetricItem[] = [
+  const etfTab = compactMetrics([
     csi300Etf
       ? {
           id: 'etf-510300',
@@ -265,11 +270,11 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
           deltaDisplay: formatPctDelta(csi300Etf.changePct),
           deltaTone: getToneFromNumber(csi300Etf.changePct),
           subtext: `估成交 ${formatTurnover(csi300Etf.estTurnover, csi300Etf.currency)} · A 股宽基风向标`,
-          source: 'Yahoo Finance',
+          source: '腾讯财经',
           relatedLinkId: 'etf-turnover',
           relatedLinkLabel: 'ETF 成交额追踪',
         }
-      : buildFallbackMetric('etf-510300', '沪深 300 ETF', '510300.SS', 'Yahoo Finance', 'etf-turnover', 'ETF 成交额追踪'),
+      : missingMetric('etf-510300', '沪深 300 ETF', '510300.SS', '腾讯财经', 'etf-turnover', 'ETF 成交额追踪'),
 
     cnGoldEtf
       ? {
@@ -280,11 +285,11 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
           deltaDisplay: formatPctDelta(cnGoldEtf.changePct),
           deltaTone: getToneFromNumber(cnGoldEtf.changePct),
           subtext: `估成交 ${formatTurnover(cnGoldEtf.estTurnover, cnGoldEtf.currency)} · 贵金属配置热度`,
-          source: 'Yahoo Finance',
+          source: '腾讯财经',
           relatedLinkId: 'eastmoney-etf-intraday',
           relatedLinkLabel: '东财策略 ETF 盘中观测',
         }
-      : buildFallbackMetric('etf-518880', '华安黄金 ETF', '518880.SS', 'Yahoo Finance', 'eastmoney-etf-intraday', '东财策略 ETF 盘中观测'),
+      : missingMetric('etf-518880', '华安黄金 ETF', '518880.SS', '腾讯财经', 'eastmoney-etf-intraday', '东财策略 ETF 盘中观测'),
 
     spyEtf
       ? {
@@ -295,11 +300,11 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
           deltaDisplay: formatPctDelta(spyEtf.changePct),
           deltaTone: getToneFromNumber(spyEtf.changePct),
           subtext: `估成交 ${formatTurnover(spyEtf.estTurnover, spyEtf.currency)} · 美股风险偏好`,
-          source: 'Yahoo Finance',
+          source: '腾讯财经',
           relatedLinkId: 'global-technical-patterns',
           relatedLinkLabel: '全球技术形态',
         }
-      : buildFallbackMetric('etf-spy', 'SPDR 标普 500 ETF', 'SPY', 'Yahoo Finance', 'global-technical-patterns', '全球技术形态'),
+      : missingMetric('etf-spy', 'SPDR 标普 500 ETF', 'SPY', '腾讯财经', 'global-technical-patterns', '全球技术形态'),
 
     tltEtf
       ? {
@@ -310,12 +315,12 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
           deltaDisplay: formatPctDelta(tltEtf.changePct),
           deltaTone: getToneFromNumber(tltEtf.changePct),
           subtext: `估成交 ${formatTurnover(tltEtf.estTurnover, tltEtf.currency)} · 长端久期定价`,
-          source: 'Yahoo Finance',
+          source: '腾讯财经',
           relatedLinkId: 'irates',
           relatedLinkLabel: 'iRates 利率看板',
         }
-      : buildFallbackMetric('etf-tlt', '20Y+ 美债 ETF', 'TLT', 'Yahoo Finance', 'irates', 'iRates 利率看板'),
-  ];
+      : missingMetric('etf-tlt', '20Y+ 美债 ETF', 'TLT', '腾讯财经', 'irates', 'iRates 利率看板'),
+  ]);
 
   return {
     updatedAt: new Date().toISOString(),
@@ -358,6 +363,8 @@ async function getSnapshot(forceRefresh: boolean): Promise<MarketSnapshotRespons
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
+  // Compress text responses (JS/CSS/HTML/JSON) before sending them.
+  app.use(compression());
 
   app.get('/api/snapshot', async (req, res) => {
     try {
@@ -380,8 +387,20 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        index: false,
+        // Hashed bundle files never change, so browsers may cache them long-term.
+        setHeaders(res, filePath) {
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      }),
+    );
+    // The entry page is always re-fetched so a new release is picked up.
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

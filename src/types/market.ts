@@ -10,7 +10,7 @@ export interface SnapshotMetricItem {
   deltaDisplay: string;
   deltaTone: MetricTone;
   subtext: string;
-  source: 'FRED' | 'Yahoo Finance';
+  source: 'FRED' | '腾讯财经';
   relatedLinkId: string;
   relatedLinkLabel: string;
 }

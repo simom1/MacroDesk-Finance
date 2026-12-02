@@ -144,6 +144,114 @@ export function parseYahooChartQuote(payload: unknown): YahooQuoteSummary | null
   };
 }
 
+export function toFiniteNumber(value: string | undefined | null): number | null {
+  if (value === undefined || value === null || value.trim() === '') return null;
+  const numeric = Number.parseFloat(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+function pctChange(price: number, previousClose: number | null): number | null {
+  return previousClose !== null && previousClose !== 0
+    ? ((price - previousClose) / previousClose) * 100
+    : null;
+}
+
+/** Normalises `YYYYMMDDHHMMSS` or `YYYY-MM-DD HH:mm:ss` to `YYYY-MM-DD`. */
+function normalizeMarketDate(raw: string | undefined): string {
+  const compact = raw?.trim() ?? '';
+  if (/^\d{14}$/.test(compact)) {
+    return `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)}`;
+  }
+  if (/^\d{4}-\d{2}-\d{2}/.test(compact)) {
+    return compact.slice(0, 10);
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+const TENCENT_ROW_PATTERN = /^v_([A-Za-z0-9_]+)="([^"]*)";?$/gm;
+
+/**
+ * Parses a response from qt.gtimg.cn (Tencent Finance quotes) into a
+ * symbol -> quote map. Two row layouts are handled:
+ *  - stock / ETF rows, `~` separated (A-share ETFs and US-listed ETFs)
+ *  - `hf_` futures rows, `,` separated (e.g. COMEX gold)
+ *  - `wh` global index rows, `~` separated (e.g. US Dollar Index)
+ */
+export function parseTencentQuotes(text: string): Record<string, YahooQuoteSummary> {
+  const quotes: Record<string, YahooQuoteSummary> = {};
+  for (const match of text.matchAll(TENCENT_ROW_PATTERN)) {
+    const symbol = match[1];
+    const raw = match[2];
+
+    if (symbol.startsWith('hf_')) {
+      const f = raw.split(',');
+      const price = toFiniteNumber(f[0]);
+      if (price === null) continue;
+      // Futures change is quoted against the previous settlement price.
+      const previousClose = toFiniteNumber(f[7]);
+      quotes[symbol] = {
+        symbol,
+        price,
+        previousClose,
+        changePct: pctChange(price, previousClose) ?? toFiniteNumber(f[1]),
+        volume: null,
+        estTurnover: null,
+        currency: 'USD',
+        marketDate: normalizeMarketDate(f[12]),
+      };
+      continue;
+    }
+
+    if (symbol.startsWith('wh')) {
+      // Global index rows (e.g. whUSDX = US Dollar Index): the previous close
+      // is not published, but the absolute change is, so it is derived.
+      const f = raw.split('~');
+      const price = toFiniteNumber(f[3]);
+      if (price === null) continue;
+      const change = toFiniteNumber(f[13]);
+      const previousClose = change === null ? null : price - change;
+      quotes[symbol] = {
+        symbol,
+        price,
+        previousClose,
+        changePct: pctChange(price, previousClose) ?? toFiniteNumber(f[14]),
+        volume: null,
+        estTurnover: null,
+        currency: 'USD',
+        marketDate: normalizeMarketDate(f[22]),
+      };
+      continue;
+    }
+
+    const f = raw.split('~');
+    const price = toFiniteNumber(f[3]);
+    if (price === null) continue;
+    const previousClose = toFiniteNumber(f[4]);
+    const isAShare = /^(sh|sz)/i.test(symbol);
+    const currency = isAShare ? 'CNY' : /^[A-Z]{3}$/.test(f[35] ?? '') ? f[35] : 'CNY';
+
+    // A-share rows carry "price/volume/amount" (amount in CNY); US rows carry
+    // the traded amount directly and quote volume in shares.
+    const tradedAmount = isAShare
+      ? toFiniteNumber(f[35]?.split('/')[2])
+      : toFiniteNumber(f[37]);
+    const rawVolume = toFiniteNumber(f[6]);
+    const volume = rawVolume === null ? null : isAShare ? rawVolume * 100 : rawVolume;
+
+    quotes[symbol] = {
+      symbol,
+      price,
+      previousClose,
+      changePct: pctChange(price, previousClose) ?? toFiniteNumber(f[32]),
+      volume,
+      estTurnover: tradedAmount !== null && tradedAmount > 0 ? tradedAmount : null,
+      currency,
+      marketDate: normalizeMarketDate(f[30]),
+    };
+  }
+  return quotes;
+}
+
 export function formatBpsDelta(bps: number | null): string {
   if (bps === null || !Number.isFinite(bps)) return '—';
   if (bps === 0) return '0 bps';
