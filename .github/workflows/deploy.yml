@@ -3,6 +3,8 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: ["main"]
+  schedule:
+    - cron: '0 1 * * *'
   workflow_dispatch:
 
 permissions:
@@ -27,6 +29,8 @@ jobs:
           cache: 'npm'
       - name: Install dependencies
         run: npm ci
+      - name: Fetch static market snapshot
+        run: npx tsx scripts/fetch-snapshot.ts || true
       - name: Build static site
         run: npx vite build
       - name: Upload artifact

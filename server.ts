@@ -334,7 +334,7 @@ async function fetchLiveSnapshot(): Promise<MarketSnapshotResponse> {
   };
 }
 
-async function getSnapshot(forceRefresh: boolean): Promise<MarketSnapshotResponse> {
+export async function getSnapshot(forceRefresh: boolean): Promise<MarketSnapshotResponse> {
   const now = Date.now();
   if (cachedSnapshot) {
     const age = now - cachedSnapshot.fetchedAt;
@@ -410,4 +410,6 @@ async function startServer() {
   });
 }
 
-startServer();
+if (process.env.MACRODESK_NO_SERVER !== '1') {
+  startServer();
+}

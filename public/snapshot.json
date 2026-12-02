@@ -1,0 +1,157 @@
+{
+  "updatedAt": "2026-12-02T04:24:29.507Z",
+  "cached": false,
+  "tabs": {
+    "macro": [
+      {
+        "id": "us10y",
+        "label": "美债 10Y 收益率",
+        "code": "DGS10",
+        "valueDisplay": "4.93%",
+        "deltaDisplay": "-1 bps",
+        "deltaTone": "positive",
+        "subtext": "截至 2026-11-30 · 全球资产定价锚",
+        "source": "FRED",
+        "relatedLinkId": "irates",
+        "relatedLinkLabel": "iRates 利率看板"
+      },
+      {
+        "id": "us2y",
+        "label": "美债 2Y 收益率",
+        "code": "DGS2",
+        "valueDisplay": "4.74%",
+        "deltaDisplay": "+5 bps",
+        "deltaTone": "negative",
+        "subtext": "截至 2026-11-30 · 政策利率预期",
+        "source": "FRED",
+        "relatedLinkId": "irates",
+        "relatedLinkLabel": "iRates 利率看板"
+      },
+      {
+        "id": "us10y2y",
+        "label": "10Y–2Y 期限利差",
+        "code": "T10Y2Y",
+        "valueDisplay": "+19 bps",
+        "deltaDisplay": "-6 bps",
+        "deltaTone": "negative",
+        "subtext": "截至 2026-11-30 · 曲线陡峭度",
+        "source": "FRED",
+        "relatedLinkId": "michael-kiley",
+        "relatedLinkLabel": "Michael T. Kiley"
+      },
+      {
+        "id": "hy-oas",
+        "label": "美国高收益信用利差",
+        "code": "HY OAS",
+        "valueDisplay": "360 bps",
+        "deltaDisplay": "-8 bps",
+        "deltaTone": "positive",
+        "subtext": "截至 2026-11-30 · 信用风险溢价",
+        "source": "FRED",
+        "relatedLinkId": "us-credit-market",
+        "relatedLinkLabel": "美国信用市场看板"
+      }
+    ],
+    "gold": [
+      {
+        "id": "comex-gold",
+        "label": "COMEX 黄金主力",
+        "code": "GC=F",
+        "valueDisplay": "$3,622.4",
+        "deltaDisplay": "-0.14%",
+        "deltaTone": "negative",
+        "subtext": "2026-12-02 · 国际金价基准 (USD/oz)",
+        "source": "腾讯财经",
+        "relatedLinkId": "gold-historical-factors",
+        "relatedLinkLabel": "金价历史因子全景回溯"
+      },
+      {
+        "id": "tips10y",
+        "label": "10Y TIPS 实际利率",
+        "code": "DFII10",
+        "valueDisplay": "2.78%",
+        "deltaDisplay": "-1 bps",
+        "deltaTone": "positive",
+        "subtext": "截至 2026-11-30 · 传统金价负相关锚",
+        "source": "FRED",
+        "relatedLinkId": "gold-historical-factors",
+        "relatedLinkLabel": "金价历史因子全景回溯"
+      },
+      {
+        "id": "dxy",
+        "label": "美元指数",
+        "code": "DXY",
+        "valueDisplay": "104.72",
+        "deltaDisplay": "-0.02%",
+        "deltaTone": "positive",
+        "subtext": "2026-12-02 · 美元流动性强弱",
+        "source": "腾讯财经",
+        "relatedLinkId": "gold-historical-factors",
+        "relatedLinkLabel": "金价历史因子全景回溯"
+      },
+      {
+        "id": "cn-gold-etf",
+        "label": "华安黄金 ETF",
+        "code": "518880.SS",
+        "valueDisplay": "¥7.294",
+        "deltaDisplay": "-1.58%",
+        "deltaTone": "negative",
+        "subtext": "估成交 ¥20.31亿 · 境内黄金资金",
+        "source": "腾讯财经",
+        "relatedLinkId": "etf-turnover",
+        "relatedLinkLabel": "ETF 成交额追踪"
+      }
+    ],
+    "etf": [
+      {
+        "id": "etf-510300",
+        "label": "沪深 300 ETF",
+        "code": "510300.SS",
+        "valueDisplay": "¥4.146",
+        "deltaDisplay": "-0.31%",
+        "deltaTone": "negative",
+        "subtext": "估成交 ¥17.91亿 · A 股宽基风向标",
+        "source": "腾讯财经",
+        "relatedLinkId": "etf-turnover",
+        "relatedLinkLabel": "ETF 成交额追踪"
+      },
+      {
+        "id": "etf-518880",
+        "label": "华安黄金 ETF",
+        "code": "518880.SS",
+        "valueDisplay": "¥7.294",
+        "deltaDisplay": "-1.58%",
+        "deltaTone": "negative",
+        "subtext": "估成交 ¥20.31亿 · 贵金属配置热度",
+        "source": "腾讯财经",
+        "relatedLinkId": "eastmoney-etf-intraday",
+        "relatedLinkLabel": "东财策略 ETF 盘中观测"
+      },
+      {
+        "id": "etf-spy",
+        "label": "SPDR 标普 500 ETF",
+        "code": "SPY",
+        "valueDisplay": "$739.05",
+        "deltaDisplay": "+0.84%",
+        "deltaTone": "positive",
+        "subtext": "估成交 $31.09B · 美股风险偏好",
+        "source": "腾讯财经",
+        "relatedLinkId": "global-technical-patterns",
+        "relatedLinkLabel": "全球技术形态"
+      },
+      {
+        "id": "etf-tlt",
+        "label": "20Y+ 美债 ETF",
+        "code": "TLT",
+        "valueDisplay": "$79.88",
+        "deltaDisplay": "-1.60%",
+        "deltaTone": "negative",
+        "subtext": "估成交 $4.74B · 长端久期定价",
+        "source": "腾讯财经",
+        "relatedLinkId": "irates",
+        "relatedLinkLabel": "iRates 利率看板"
+      }
+    ]
+  },
+  "warnings": []
+}

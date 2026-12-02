@@ -63,7 +63,17 @@ export function MarketSnapshotBand({ onFocusLink }: MarketSnapshotBandProps) {
       const data = (await response.json()) as MarketSnapshotResponse;
       setSnapshot(data);
     } catch {
-      setError('实时宏观与行情快照暂未拉取成功，请稍后重试。');
+      try {
+        const fallbackUrl = `${import.meta.env.BASE_URL}snapshot.json`;
+        const fallbackRes = await fetch(fallbackUrl);
+        if (!fallbackRes.ok) {
+          throw new Error('Static snapshot fallback not found.');
+        }
+        const fallbackData = (await fallbackRes.json()) as MarketSnapshotResponse;
+        setSnapshot(fallbackData);
+      } catch {
+        setError('实时宏观与行情快照暂未拉取成功，请稍后重试。');
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
