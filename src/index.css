@@ -10,7 +10,7 @@
     scroll-behavior: smooth;
     font-family: var(--font-sans);
     color: #0f172a;
-    background-color: #f8fafc;
+    background-color: #f6f8fb;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -25,4 +25,12 @@
       transition-duration: 0.01ms !important;
     }
   }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

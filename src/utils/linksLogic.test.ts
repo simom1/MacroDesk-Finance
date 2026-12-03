@@ -12,9 +12,9 @@ import {
   parseBatchUrlLines,
 } from './linksLogic';
 
-test('default dataset has 4 sections and all 10 verified user URLs without 宏观监测图谱', () => {
+test('default dataset has 4 sections and all 13 verified user URLs without 宏观监测图谱', () => {
   assert.equal(CATEGORIES.length, 4);
-  assert.equal(DEFAULT_LINKS.length, 10);
+  assert.equal(DEFAULT_LINKS.length, 13);
 
   const expectedUrls: Record<number, string> = {
     1: 'https://irates.today/',
@@ -27,6 +27,9 @@ test('default dataset has 4 sections and all 10 verified user URLs without 宏�
     8: 'https://alohastudent.com/',
     9: 'https://q4fjucv6rwtju.ok.kimi.link/',
     10: 'https://ima.qq.com/wiki/?shareId=1ceada4a09a1646291b9cd8cef8f882d28d5191e0134f07b5da6eb5b6bcfcf00',
+    11: 'https://finhub365.xyz/zh',
+    12: 'https://dc.wntenergy.ca',
+    13: 'https://ai-tracker-ht.online/',
   };
 
   for (const link of DEFAULT_LINKS) {
@@ -103,9 +106,10 @@ test('groupLinksByCategory orders sections and items accurately', () => {
   assert.equal(grouped.length, 4);
   assert.deepEqual(
     grouped.map((g) => g.links.length),
-    [3, 3, 3, 1]
+    [3, 3, 6, 1]
   );
   assert.equal(formatLinkIndex(grouped[0].links[0].index), '01');
+  assert.equal(formatLinkIndex(grouped[2].links[5].index), '13');
   assert.equal(formatLinkIndex(grouped[3].links[0].index), '10');
 });
 
@@ -145,8 +149,8 @@ test('mergeStoredLinks preserves defaults, applies valid overrides, and rejects 
   assert.equal(credit?.url, 'https://6027f669.pinme.dev/');
 
   const stats = computeDeskStats(merged);
-  assert.equal(stats.total, 10);
-  assert.equal(stats.linked, 10);
+  assert.equal(stats.total, 13);
+  assert.equal(stats.linked, 13);
   assert.equal(stats.pending, 0);
   assert.equal(stats.pinned, 1);
 });

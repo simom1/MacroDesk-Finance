@@ -6,6 +6,7 @@ import {
   formatPctDelta,
   formatTurnover,
   getToneFromNumber,
+  parseEastmoneyTreasuryYield,
   parseFredCsv,
   parseTencentQuotes,
   parseYahooChartQuote,
@@ -184,4 +185,37 @@ test('formatters produce consistent tabular strings and tones', () => {
   assert.equal(getToneFromNumber(2), 'positive');
   assert.equal(getToneFromNumber(2, true), 'negative');
   assert.equal(getToneFromNumber(0), 'neutral');
+});
+
+test('parseTencentQuotes accurately parses live whUSDX previous close and pct change', () => {
+  const row =
+    'v_whUSDX="310~美元指数~USDX~105.0700~0~20261203163114~104.8400~104.8400~105.1000~104.7700~~~0.2300~0.22~1.24~1.09~3.43~5.53~6.92~105.1000~95.5300~2026-12-03";';
+  const quotes = parseTencentQuotes(row);
+  const dxy = quotes.whUSDX;
+  assert.ok(dxy);
+  assert.equal(dxy.price, 105.07);
+  assert.equal(dxy.previousClose, 104.84);
+  assert.ok(dxy.changePct !== null && Math.abs(dxy.changePct - 0.2194) < 0.005);
+  assert.equal(dxy.marketDate, '2026-12-03');
+});
+
+test('parseEastmoneyTreasuryYield skips null holiday rows and computes 10Y/2Y deltas', () => {
+  const payload = {
+    success: true,
+    result: {
+      data: [
+        { SOLAR_DATE: '2026-12-02 00:00:00', EMG00001306: 4.86, EMG00001310: 5.07 },
+        { SOLAR_DATE: '2026-12-01 00:00:00', EMG00001306: 4.84, EMG00001310: 5.06 },
+        { SOLAR_DATE: '2026-11-26 00:00:00', EMG00001306: null, EMG00001310: null },
+      ],
+    },
+  };
+
+  const parsed = parseEastmoneyTreasuryYield(payload);
+  assert.ok(parsed.dgs10 && parsed.dgs2);
+  assert.equal(parsed.dgs10.latest.date, '2026-12-02');
+  assert.equal(parsed.dgs10.latest.value, 5.07);
+  assert.equal(parsed.dgs10.deltaBps, 1);
+  assert.equal(parsed.dgs2.latest.value, 4.86);
+  assert.equal(parsed.dgs2.deltaBps, 2);
 });

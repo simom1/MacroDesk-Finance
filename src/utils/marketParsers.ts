@@ -203,18 +203,19 @@ export function parseTencentQuotes(text: string): Record<string, YahooQuoteSumma
     }
 
     if (symbol.startsWith('wh')) {
-      // Global index rows (e.g. whUSDX = US Dollar Index): the previous close
-      // is not published, but the absolute change is, so it is derived.
+      // Global index rows (e.g. whUSDX = US Dollar Index):
+      // f[3] = latest price, f[6] = previous close, f[12] = change, f[13] = changePct, f[22] = marketDate.
       const f = raw.split('~');
       const price = toFiniteNumber(f[3]);
       if (price === null) continue;
-      const change = toFiniteNumber(f[13]);
-      const previousClose = change === null ? null : price - change;
+      const change = toFiniteNumber(f[12]);
+      const previousClose =
+        toFiniteNumber(f[6]) ?? (change === null ? null : price - change);
       quotes[symbol] = {
         symbol,
         price,
         previousClose,
-        changePct: pctChange(price, previousClose) ?? toFiniteNumber(f[14]),
+        changePct: pctChange(price, previousClose) ?? toFiniteNumber(f[13]),
         volume: null,
         estTurnover: null,
         currency: 'USD',
@@ -295,4 +296,66 @@ export function formatTurnover(amount: number | null, currency: string): string 
     return `$${(amount / 1e6).toFixed(1)}M`;
   }
   return `$${Math.round(amount).toLocaleString('en-US')}`;
+}
+
+export interface EastmoneyTreasurySeries {
+  dgs10: FredSeriesSummary | null;
+  dgs2: FredSeriesSummary | null;
+}
+
+/**
+ * Parses Eastmoney's `RPTA_WEB_TREASURYYIELD` JSON payload (sorted descending
+ * by SOLAR_DATE) into US 10Y (`EMG00001310`) and US 2Y (`EMG00001306`) series.
+ */
+export function parseEastmoneyTreasuryYield(payload: unknown): EastmoneyTreasurySeries {
+  if (!payload || typeof payload !== 'object') {
+    return { dgs10: null, dgs2: null };
+  }
+
+  const root = payload as {
+    success?: boolean;
+    result?: {
+      data?: Array<{
+        SOLAR_DATE?: string;
+        EMG00001306?: number | null;
+        EMG00001310?: number | null;
+      }>;
+    };
+  };
+
+  if (!root.success || !Array.isArray(root.result?.data)) {
+    return { dgs10: null, dgs2: null };
+  }
+
+  const rows10: FredObservation[] = [];
+  const rows2: FredObservation[] = [];
+
+  for (const row of root.result.data) {
+    const rawDate = typeof row.SOLAR_DATE === 'string' ? row.SOLAR_DATE.slice(0, 10) : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) continue;
+
+    if (typeof row.EMG00001310 === 'number' && Number.isFinite(row.EMG00001310)) {
+      rows10.push({ date: rawDate, value: row.EMG00001310 });
+    }
+    if (typeof row.EMG00001306 === 'number' && Number.isFinite(row.EMG00001306)) {
+      rows2.push({ date: rawDate, value: row.EMG00001306 });
+    }
+  }
+
+  rows10.sort((a, b) => a.date.localeCompare(b.date));
+  rows2.sort((a, b) => a.date.localeCompare(b.date));
+
+  const summarize = (rows: FredObservation[]): FredSeriesSummary | null => {
+    if (rows.length === 0) return null;
+    const latest = rows[rows.length - 1];
+    const previous = rows.length >= 2 ? rows[rows.length - 2] : null;
+    const deltaBps =
+      previous !== null ? Math.round((latest.value - previous.value) * 100) : null;
+    return { latest, previous, deltaBps };
+  };
+
+  return {
+    dgs10: summarize(rows10),
+    dgs2: summarize(rows2),
+  };
 }
